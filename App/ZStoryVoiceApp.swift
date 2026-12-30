@@ -3,9 +3,13 @@ import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
 
-func announce(_ text: String) {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-        UIAccessibility.post(notification: .announcement, argument: text)
+func announce(_ text: String, delay: TimeInterval = 0.15) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        // High priority so a focus change (command field refocusing after
+        // Enter, Braille Screen Input closing) cannot swallow the result.
+        var attributed = AttributedString(text)
+        attributed.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(attributed).post()
     }
 }
 
@@ -248,7 +252,10 @@ final class Session: ObservableObject {
         guard !clean.isEmpty else { return }
         lastResult = clean
         switch speechMode {
-        case "voiceover": announce(clean)
+        case "voiceover":
+            // Wait for Enter/Braille Screen Input focus speech to finish,
+            // then speak the result at high priority.
+            announce(clean, delay: 0.7)
         case "app":
             synth.stopSpeaking(at: .immediate)
             let u = AVSpeechUtterance(string: clean)
@@ -397,7 +404,7 @@ struct ContentView: View {
                     Section("Status") { Text(library.status) }
                 }
                 Section("About") {
-                    Text("ZStory Voice 0.1.0 build 1. Original Z-machine interpreter. Ships empty: no stories bundled except the tiny built-in Sample Room written for this app. Results are read aloud after you press Enter.")
+                    Text("ZStory Voice 0.1.1 build 2. Original Z-machine interpreter. Ships empty: no stories bundled except the tiny built-in Sample Room written for this app. Results are read aloud after you press Enter.")
                 }
             }
             .navigationTitle("ZStory Voice")
@@ -456,8 +463,21 @@ struct PlayerView: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
+                    .submitLabel(.go)
                     .focused($commandFocused)
                     .onSubmit { submit() }
+                    .onChange(of: command) { _, newValue in
+                        // Braille Screen Input's Enter gesture can insert a
+                        // newline into the text instead of firing onSubmit.
+                        // Treat any newline as Enter so the command runs and
+                        // its result is read aloud either way.
+                        if newValue.contains("\n") || newValue.contains("\r") {
+                            command = newValue
+                                .replacingOccurrences(of: "\n", with: "")
+                                .replacingOccurrences(of: "\r", with: "")
+                            submit()
+                        }
+                    }
                     .accessibilityLabel(session.waitingForChar ? "Type one character, then Enter" : "Command, then Enter to hear the result")
                 Button("Enter") { submit() }
             }.padding(.horizontal)
@@ -549,15 +569,34 @@ struct PlayerView: View {
         }
     }
     @State var manualSavePrompt = false
+    @State var submitting = false
     func submit() {
-        let cmd = command.trimmingCharacters(in: .whitespaces)
+        // onSubmit and the newline onChange can both fire for one Enter
+        // (especially from Braille Screen Input); run the command once.
+        guard !submitting else { return }
+        submitting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { submitting = false }
+        let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
         command = ""
         if !session.waitingForChar {
-            if cmd.isEmpty { session.speak("Type a command first, for example look."); return }
+            if cmd.isEmpty {
+                session.speak("Type a command first, for example look.")
+                refocusCommand()
+                return
+            }
             history.append(cmd); historyIndex = history.count
         }
         session.submit(cmd.isEmpty ? " " : cmd)
-        commandFocused = true
+        refocusCommand()
+    }
+    func refocusCommand() {
+        // Refocus after SwiftUI has finished resigning on submit, so the
+        // field is ready for the next command (and Braille Screen Input
+        // stays available). The result announcement is delayed past the
+        // refocus speech and posted at high priority in Session.speak.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            commandFocused = true
+        }
     }
 }
 
