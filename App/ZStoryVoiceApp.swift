@@ -404,7 +404,7 @@ struct ContentView: View {
                     Section("Status") { Text(library.status) }
                 }
                 Section("About") {
-                    Text("ZStory Voice 0.1.1 build 2. Original Z-machine interpreter. Ships empty: no stories bundled except the tiny built-in Sample Room written for this app. Results are read aloud after you press Enter.")
+                    Text("ZStory Voice 0.1.2 build 3. Original Z-machine interpreter. Ships empty: no stories bundled except the tiny built-in Sample Room written for this app. Results are read aloud after you press Enter.")
                 }
             }
             .navigationTitle("ZStory Voice")

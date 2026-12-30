@@ -850,6 +850,11 @@ public final class ZMachine {
                     for _ in 0..<width { printText(zsciiToString(byte(a))); a += 1 }
                     if row < height - 1 { printText("\n"); a += skip }
                 }
+            case 31: // check_arg_count (v5+): branch if argument-number
+                // (counting from 1) was provided by the call to this routine.
+                let argumentNumber = Int(op(0))
+                let provided = frames.last?.argCount ?? 0
+                branch(condition: argumentNumber >= 1 && argumentNumber <= provided)
             default: throw ZError.runtime("Unknown VAR opcode \(opcode)")
             }
         case 4: // EXT
